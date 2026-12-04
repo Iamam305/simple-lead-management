@@ -1,0 +1,9 @@
+node_modules/
+.next/
+.data/
+*.sqlite
+*.sqlite-*
+.env*
+!.env.example
+*.tsbuildinfo
+next-env.d.ts

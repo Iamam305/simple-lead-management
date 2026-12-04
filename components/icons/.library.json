@@ -1,0 +1,28 @@
+{
+  "library": "iconoir",
+  "prefix": "iconoir",
+  "source": "iconify",
+  "installedAt": "2026-12-04T07:38:09.180Z",
+  "icons": [
+    "arrow-up-right",
+    "calendar",
+    "check",
+    "clock",
+    "copy",
+    "database",
+    "edit-pencil",
+    "filter",
+    "light-bulb",
+    "list-select",
+    "menu",
+    "nav-arrow-left",
+    "nav-arrow-right",
+    "plus",
+    "search",
+    "shop",
+    "upload",
+    "user",
+    "view-grid",
+    "xmark"
+  ]
+}
