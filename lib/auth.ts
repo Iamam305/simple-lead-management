@@ -32,15 +32,6 @@ export async function hasOwner() {
   return (await client.execute("SELECT 1 FROM auth_owner WHERE id = 1")).rows.length > 0;
 }
 
-export function setupAvailable() {
-  return Boolean(process.env.CRM_SETUP_CODE?.trim());
-}
-
-export function matchesSetupCode(code: string) {
-  const configured = process.env.CRM_SETUP_CODE?.trim();
-  return Boolean(configured && timingSafeEqual(digest(code.trim()), digest(configured)));
-}
-
 export async function allowAuthAttempt(action: "signup" | "signin") {
   const client = await db();
   const windowStart = Math.floor(nowSeconds() / attemptWindow) * attemptWindow;

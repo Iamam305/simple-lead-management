@@ -6,18 +6,12 @@ Fieldwork is a single-workspace Next.js app for Shopify outreach. Paste a CSV or
 
 Requires Node.js 22 or newer.
 
-Copy `.env.example` to `.env.local` and set `CRM_SETUP_CODE` to a private random value. This command generates one:
-
-```sh
-node -e "console.log(require('node:crypto').randomBytes(24).toString('base64url'))"
-```
-
 ```sh
 npm ci
 npm run dev
 ```
 
-Open [http://127.0.0.1:3000](http://127.0.0.1:3000) and create the owner account using your email, a password of at least 15 characters, and the setup code. Email verification is skipped. After setup, the workspace accepts only that owner account, and you can remove the setup code from the environment. Sign in with the email and password you chose.
+Open [http://127.0.0.1:3000](http://127.0.0.1:3000) and create the owner account with your email and a password of at least 15 characters. Signup opens the CRM without email verification. Registration closes once the first account is created. Use the same email and password to sign in.
 
 Fieldwork stores its leads and owner account in `.data/fieldwork.sqlite` by default. Keep that file on persistent storage. For a local backup, stop the app before copying the database and any companion files in `.data`.
 
@@ -34,8 +28,8 @@ Imports support up to 50,000 records and 25 MiB per file. Field values remain st
 
 ## Use hosted Turso storage
 
-Set `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, and a private random `CRM_SETUP_CODE` in the hosting environment. A fresh Turso database starts with an empty workspace and needs its own owner setup. The Node.js server creates its tables on first connection.
+Set `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` in the hosting environment. A fresh Turso database starts with an empty workspace. The Node.js server creates its tables on first connection.
 
-For hosting, use a Node.js host or container with HTTPS and pass those variables to the server at runtime. Run `npm run build`, then `npx next start --hostname 0.0.0.0` if the host needs a public listener. Choose a host or proxy that accepts requests up to the import size you need.
+For hosting, use a Node.js host or container with HTTPS and pass those variables to the server at runtime. Run `npm run build`, then `npx next start --hostname 0.0.0.0` if the host needs an external listener. Keep a fresh deployment private until you create its owner account. The first person to sign up becomes the owner. Choose a host or proxy that accepts requests up to the import size you need.
 
 To open the read-only workspace with fictional sample leads, set `CRM_DEMO=1` before starting the server. The sample uses its own local database and requires its own owner setup.

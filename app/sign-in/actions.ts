@@ -1,9 +1,9 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { allowAuthAttempt, createOwner, endSession, hasOwner, matchesOwner, matchesSetupCode, startSession } from "@/lib/auth";
+import { allowAuthAttempt, createOwner, endSession, hasOwner, matchesOwner, startSession } from "@/lib/auth";
 
-type State = { error: string; field?: "email" | "password" | "setupCode" };
+type State = { error: string; field?: "email" | "password" };
 
 function readCredentials(form: FormData) {
   const email = String(form.get("email") ?? "").trim().toLowerCase();
@@ -28,13 +28,11 @@ export async function signIn(_state: State, form: FormData): Promise<State> {
 export async function signUp(_state: State, form: FormData): Promise<State> {
   const { email, password, validEmail } = readCredentials(form);
   const length = Array.from(password).length;
-  const setupCode = String(form.get("setupCode") ?? "");
   if (!validEmail) return { error: "Enter an email address.", field: "email" };
   if (length < 15 || length > 128) return { error: "Use 15 to 128 characters for your password.", field: "password" };
   try {
     if (await hasOwner()) return { error: "An account already exists. Reload this page to sign in." };
-    if (!await allowAuthAttempt("signup")) return { error: "Too many setup attempts. Try again in 15 minutes." };
-    if (setupCode.length > 256 || !matchesSetupCode(setupCode)) return { error: "Enter the setup code from your server settings.", field: "setupCode" };
+    if (!await allowAuthAttempt("signup")) return { error: "Too many signup attempts. Try again in 15 minutes." };
     if (!await createOwner(email, password)) return { error: "An account already exists. Reload this page to sign in." };
     await startSession("signup");
   } catch {
