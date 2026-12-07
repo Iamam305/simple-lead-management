@@ -12,12 +12,12 @@ import { SearchInput } from "@/components/ui/search-input";
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupLabel, SidebarHeader, SidebarItem } from "@/components/ui/sidebar";
 import { StatCard } from "@/components/ui/stat-card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { displayDate, PAGE_SIZES, websiteLink, type LeadDetail, type LeadList, type Scope, type Suggestion } from "@/lib/leads";
+import { displayDate, isLeadStatus, PAGE_SIZES, websiteLink, type LeadDetail, type LeadList, type LeadStatus, type Scope, type Suggestion } from "@/lib/leads";
 import { ImportDialog } from "./import-dialog";
 import { LeadForm } from "./lead-form";
 import { LeadPanel } from "./lead-panel";
 import { SuggestionLibrary } from "./suggestion-library";
-import { AvatarMark, crmRequest, LevelBadge, message, mutate, numberText } from "./shared";
+import { AvatarMark, crmRequest, LevelBadge, message, mutate, numberText, StatusBadge, StatusOptions } from "./shared";
 
 const views = [
   { key: "all", title: "Lead database", nav: "Lead database", caption: "All leads", icon: DatabaseIcon },
@@ -25,13 +25,14 @@ const views = [
   { key: "working", title: "Working set", nav: "Working set", description: "Focus on the leads you’re actively working through.", caption: "Working set", icon: ListSelectIcon },
 ] as const;
 
-export default function Workspace({ initialList, initialLead, initialSuggestions, demo }: {
-  initialList: LeadList; initialLead: LeadDetail | null; initialSuggestions: Suggestion[]; demo: boolean;
+export default function Workspace({ initialList, initialLead, initialSuggestions, demo, buildTime }: {
+  initialList: LeadList; initialLead: LeadDetail | null; initialSuggestions: Suggestion[]; demo: boolean; buildTime?: string;
 }) {
   const [list, setList] = useState(initialList);
   const [scope, setScope] = useState<Scope>("all");
   const [query, setQuery] = useState("");
   const [level, setLevel] = useState("");
+  const [status, setStatus] = useState<LeadStatus | "">("");
   const [page, setPage] = useState(1);
   const [size, setSize] = useState(10);
   const [revision, setRevision] = useState(0);
@@ -46,10 +47,12 @@ export default function Workspace({ initialList, initialLead, initialSuggestions
   const [error, setError] = useState("");
   const [dialog, setDialog] = useState<"add" | "import" | "library" | null>(null);
   const [suggestions, setSuggestions] = useState(initialSuggestions);
+  const [buildLabel, setBuildLabel] = useState("");
   const lastChecked = useRef<number | null>(null);
   const detailRequest = useRef<AbortController | null>(null);
   const listRequestStarted = useRef(false);
   const view = views.find(view => view.key === scope)!;
+  const hasFilters = Boolean(query.trim() || level || status);
   const visibleIds = list.items.map(row => row.id);
   const allVisible = visibleIds.length > 0 && visibleIds.every(id => selected.has(id));
   const someVisible = visibleIds.some(id => selected.has(id));
@@ -63,12 +66,16 @@ export default function Workspace({ initialList, initialLead, initialSuggestions
   }, []);
 
   useEffect(() => {
-    if (!listRequestStarted.current && scope === "all" && !query && !level && page === 1 && size === 10 && !revision) return;
+    if (buildTime) setBuildLabel(new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(buildTime)));
+  }, [buildTime]);
+
+  useEffect(() => {
+    if (!listRequestStarted.current && scope === "all" && !query && !level && !status && page === 1 && size === 10 && !revision) return;
     listRequestStarted.current = true;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       setLoading(true);
-      const params = new URLSearchParams({ scope, q: query, level, page: String(page), size: String(size) });
+      const params = new URLSearchParams({ scope, q: query, level, status, page: String(page), size: String(size) });
       try {
         const next = await crmRequest<LeadList>("?" + params, { signal: controller.signal });
         if (!controller.signal.aborted) setList(next);
@@ -79,7 +86,7 @@ export default function Workspace({ initialList, initialLead, initialSuggestions
       }
     }, query ? 180 : 0);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [scope, query, level, page, size, revision]);
+  }, [scope, query, level, status, page, size, revision]);
 
   async function openLead(id: number) {
     detailRequest.current?.abort();
@@ -113,14 +120,19 @@ export default function Workspace({ initialList, initialLead, initialSuggestions
     lastChecked.current = null;
   }
 
+  function clearFilters() {
+    setQuery("");
+    setLevel("");
+    setStatus("");
+    setPage(1);
+    clearSelection();
+  }
+
   function changeScope(next: Scope) {
     if (scope === next) return;
     setScope(next);
-    setQuery("");
-    setLevel("");
-    setPage(1);
+    clearFilters();
     setError("");
-    clearSelection();
     closeLead();
   }
 
@@ -162,10 +174,7 @@ export default function Workspace({ initialList, initialLead, initialSuggestions
   function imported(count: number) {
     setDialog(null);
     changeScope("raw");
-    setQuery("");
-    setLevel("");
-    setPage(1);
-    clearSelection();
+    clearFilters();
     setNotice(`${numberText(count)} ${count === 1 ? "lead" : "leads"} imported into raw leads.`);
     refresh();
   }
@@ -177,10 +186,7 @@ export default function Workspace({ initialList, initialLead, initialSuggestions
     setDetailLoading(false);
     setLead(next);
     setMobileOpen(true);
-    setQuery("");
-    setLevel("");
-    setPage(1);
-    clearSelection();
+    clearFilters();
     setError("");
     setNotice(next.working ? "Lead added to the working set." : "Lead added to raw leads.");
     refresh();
@@ -188,7 +194,11 @@ export default function Workspace({ initialList, initialLead, initialSuggestions
 
   const panel = lead && <LeadPanel key={lead.id} lead={lead} suggestions={suggestions} demo={demo} busy={moving} close={closeLead}
     move={() => move([lead.id], !lead.working)} copyStatus={setNotice}
-    update={next => { setLead(next); refresh(); }} />;
+    update={next => {
+      setLead(current => current?.id === next.id ? next : current);
+      if (status && next.status !== status) toggle([next.id], false);
+      refresh();
+    }} />;
   const totalPages = Math.max(1, Math.ceil(list.total / size));
   const currentPage = list.page;
 
@@ -248,11 +258,26 @@ export default function Workspace({ initialList, initialLead, initialSuggestions
             <div className="table-toolbar">
               <div className="search-field"><SearchInput type="search" aria-label="Search leads" placeholder="Search leads…" maxLength={500} value={query}
                 onChange={event => { setQuery(event.target.value); setPage(1); clearSelection(); }} /></div>
-              <div className="filter-field"><FilterIcon aria-hidden="true" /><NativeSelect aria-label="Filter by level" value={level}
-                onChange={event => { setLevel(event.target.value); setPage(1); clearSelection(); }}>
-                <option value="">All levels</option>
-                {list.levels.map(value => <option key={value} value={value}>{value}</option>)}
-              </NativeSelect></div>
+              <div className="filter-controls" role="group" aria-label="Lead filters">
+                <div className="filter-field"><FilterIcon aria-hidden="true" /><NativeSelect aria-label="Filter by status" value={status}
+                  onChange={event => {
+                    const next = event.target.value;
+                    if (next === "" || isLeadStatus(next)) {
+                      setStatus(next);
+                      setPage(1);
+                      clearSelection();
+                    }
+                  }}>
+                  <option value="">All statuses</option>
+                  <StatusOptions />
+                </NativeSelect></div>
+                <div className="filter-field"><FilterIcon aria-hidden="true" /><NativeSelect aria-label="Filter by level" value={level}
+                  onChange={event => { setLevel(event.target.value); setPage(1); clearSelection(); }}>
+                  <option value="">All levels</option>
+                  {list.levels.map(value => <option key={value} value={value}>{value}</option>)}
+                </NativeSelect></div>
+              </div>
+              {hasFilters && <Button className="clear-filters" size="sm" variant="ghost" onClick={clearFilters}>Clear filters</Button>}
             </div>
             {selected.size > 0 && <div className="bulk-bar" aria-label="Bulk actions">
               <strong>{numberText(selected.size)} selected</strong>
@@ -263,7 +288,8 @@ export default function Workspace({ initialList, initialLead, initialSuggestions
             {list.items.length ? <Table className="lead-table" aria-label={view.caption} aria-busy={loading}>
               <TableHeader><TableRow>
                 <TableHead scope="col" className="select-cell"><Checkbox aria-label="Select all leads on this page" disabled={loading} checked={allVisible} indeterminate={!allVisible && someVisible} onCheckedChange={checked => toggle(visibleIds, checked)} /></TableHead>
-                <TableHead scope="col">Store</TableHead><TableHead scope="col" className="website-col">Website</TableHead><TableHead scope="col">Level</TableHead>
+                <TableHead scope="col">Store</TableHead><TableHead scope="col" className="website-col">Website</TableHead><TableHead scope="col" className="level-col">Level</TableHead>
+                <TableHead scope="col" className="status-col">Status</TableHead>
                 <TableHead scope="col" className="set-col">Set</TableHead><TableHead scope="col" className="date-col">Updated</TableHead>
               </TableRow></TableHeader>
               <TableBody>
@@ -279,7 +305,8 @@ export default function Workspace({ initialList, initialLead, initialSuggestions
                     <TableCell className="website-col">
                       {url ? <a className="website-cell" href={url} title={row.website} target="_blank" rel="noreferrer"><span>{row.website.replace(/^https?:\/\//, "").replace(/\/$/, "")}</span><ArrowUpRightIcon aria-hidden="true" /></a> : <span className="muted-text">{row.website || "—"}</span>}
                     </TableCell>
-                    <TableCell><LevelBadge level={row.level} /></TableCell>
+                    <TableCell className="level-col"><LevelBadge level={row.level} /></TableCell>
+                    <TableCell className="status-col"><StatusBadge status={row.status} /></TableCell>
                     <TableCell className="set-col"><span className="set-label" data-working={row.working}><i />{row.working ? "Working" : "Raw"}</span></TableCell>
                     <TableCell className="date-col"><time dateTime={row.updatedAt}>{displayDate(row.updatedAt)}</time></TableCell>
                   </TableRow>;
@@ -287,9 +314,9 @@ export default function Workspace({ initialList, initialLead, initialSuggestions
               </TableBody>
             </Table> : <div className="empty-records" aria-busy={loading}>
               <span className="empty-icon"><view.icon aria-hidden="true" /></span>
-              <h3>{loading ? "Loading leads…" : query || level ? "No matching leads" : list.counts.all ? `No ${scope === "raw" ? "raw leads" : "leads in the working set"}` : "No leads yet"}</h3>
-              <p>{query || level ? "Try another search or level." : scope === "working" ? "Add a lead here or move one from the database." : "Add a lead manually or import a CSV."}</p>
-              {list.counts.all > 0 && scope === "working" && !query && !level && <Button variant="outline" onClick={() => changeScope("all")}>Go to lead database</Button>}
+              <h3>{loading ? "Loading leads…" : hasFilters ? "No matching leads" : list.counts.all ? `No ${scope === "raw" ? "raw leads" : "leads in the working set"}` : "No leads yet"}</h3>
+              <p>{hasFilters ? "Change the filters or search terms to see more leads." : scope === "working" ? "Add a lead here or move one from the database." : "Add a lead manually or import a CSV."}</p>
+              {list.counts.all > 0 && scope === "working" && !hasFilters && <Button variant="outline" onClick={() => changeScope("all")}>Go to lead database</Button>}
             </div>}
             <div className="table-footer">
               <span>{list.total ? `${numberText((currentPage - 1) * size + 1)}–${numberText((currentPage - 1) * size + list.items.length)} of ${numberText(list.total)}` : "0 records"}</span>
@@ -304,6 +331,7 @@ export default function Workspace({ initialList, initialLead, initialSuggestions
           </Card>
           {!mobile && (lead || detailLoading) && <section className="detail-desktop" aria-label="Lead record" aria-busy={detailLoading}>{detailLoading ? <Card className="detail-loading" role="status">Loading lead…</Card> : panel}</section>}
         </div>
+        {buildLabel && <footer className="build-info">Built <time dateTime={buildTime} title={buildTime}>{buildLabel}</time></footer>}
       </main>
     </div>
     {mobile && <Dialog open={mobileOpen} onOpenChange={open => { if (!open) closeLead(); }}>

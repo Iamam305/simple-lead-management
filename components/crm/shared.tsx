@@ -2,7 +2,7 @@
 
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { initials } from "@/lib/leads";
+import { initials, LEAD_STATUSES, type LeadStatus } from "@/lib/leads";
 
 export async function crmRequest<T>(path = "", init?: RequestInit): Promise<T> {
   const response = await fetch("/api/crm" + path, { cache: "no-store", ...init });
@@ -33,6 +33,20 @@ export function LevelBadge({ level }: { level: string }) {
   return <Badge variant={variants[value] ?? "secondary"} size="lg" data-level={value} className="level-badge" title={level || "No level"}>
     <i aria-hidden="true" /> <span>{level || "No level"}</span>
   </Badge>;
+}
+
+export function StatusBadge({ status }: { status: LeadStatus }) {
+  const variants: Record<LeadStatus, BadgeProps["variant"]> = {
+    not_set: "secondary", new: "outline", message_sent: "outline", in_talks: "outline",
+    converted: "success-light", lost: "destructive-light",
+  };
+  return <Badge variant={variants[status]} size="lg" className="status-badge" data-status={status}>
+    <i aria-hidden="true" /> <span>{LEAD_STATUSES[status]}</span>
+  </Badge>;
+}
+
+export function StatusOptions() {
+  return Object.entries(LEAD_STATUSES).map(([value, label]) => <option key={value} value={value}>{label}</option>);
 }
 
 export const numberText = (value: number) => value.toLocaleString("en");

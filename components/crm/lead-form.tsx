@@ -6,9 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import type { Field, LeadDetail } from "@/lib/leads";
-import { message, mutate } from "./shared";
+import { isLeadStatus, type Field, type LeadDetail, type LeadStatus } from "@/lib/leads";
+import { message, mutate, StatusOptions } from "./shared";
 
 export function LeadForm({ lead, inWorkingSet = false, close, saved }: {
   lead?: LeadDetail;
@@ -18,6 +19,7 @@ export function LeadForm({ lead, inWorkingSet = false, close, saved }: {
 }) {
   const [name, setName] = useState(lead?.name ?? "");
   const [level, setLevel] = useState(lead?.level ?? "");
+  const [status, setStatus] = useState<LeadStatus>("new");
   const [working, setWorking] = useState(inWorkingSet);
   const [fields, setFields] = useState(() => (lead?.fields ?? []).map((field, id) => ({ field, id })));
   const [saving, setSaving] = useState(false);
@@ -45,7 +47,7 @@ export function LeadForm({ lead, inWorkingSet = false, close, saved }: {
       const values = { name, level, fields: fields.map(item => item.field) };
       const payload = lead
         ? { action: "lead", id: lead.id, ...values }
-        : { action: "create-lead", key: requestId.current ||= crypto.randomUUID(), working, ...values };
+        : { action: "create-lead", key: requestId.current ||= crypto.randomUUID(), working, status, ...values };
       saved(await mutate<LeadDetail>(payload));
     } catch (error) {
       setError(message(error));
@@ -67,6 +69,11 @@ export function LeadForm({ lead, inWorkingSet = false, close, saved }: {
     <label className="form-label">{lead ? "Level" : "Level (optional)"}
       <Input value={level} maxLength={10000} onChange={event => setLevel(event.target.value)} placeholder="Type any level" disabled={saving} />
     </label>
+    {!lead && <div className="form-label"><label htmlFor="new-lead-status">Status</label>
+      <NativeSelect id="new-lead-status" value={status} disabled={saving} onChange={event => {
+        if (isLeadStatus(event.target.value)) setStatus(event.target.value);
+      }}><StatusOptions /></NativeSelect>
+    </div>}
     {fields.map(({ id, field: [label, value] }) => <div className="field-edit-row" key={id}>
       <label className="form-label">Field name
         <Input value={label} required onChange={event => changeField(id, 0, event.target.value)} disabled={saving} ref={input => {

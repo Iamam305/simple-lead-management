@@ -1,42 +1,11 @@
-import { createClient, type Client, type InStatement, type Row } from "@libsql/client";
+import type { Client, InStatement, Row } from "@libsql/client";
 import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { isDemo, openDatabase } from "@/lib/db-client.mjs";
 import { csvFields, parseCsv } from "@/lib/csv";
 import { demoActivity, demoRows } from "@/lib/demo";
-import { DEFAULT_SUGGESTIONS, identify, type Activity, type Field, type Lead, type LeadDetail, type LeadList, type Scope, type Suggestion } from "@/lib/leads";
+import { DEFAULT_SUGGESTIONS, identify, readLeadStatus, type Activity, type Field, type Lead, type LeadDetail, type LeadList, type LeadStatus, type Scope, type Suggestion } from "@/lib/leads";
 
-export const demo = process.env.CRM_DEMO === "1";
-const schema = [
-  `CREATE TABLE IF NOT EXISTS auth_owner (
-    id INTEGER PRIMARY KEY CHECK (id = 1), email TEXT NOT NULL, password_hash TEXT NOT NULL
-  )`,
-  `CREATE TABLE IF NOT EXISTS auth_sessions (
-    token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL
-  )`,
-  `CREATE TABLE IF NOT EXISTS auth_attempts (
-    action TEXT PRIMARY KEY, window_start INTEGER NOT NULL, count INTEGER NOT NULL
-  )`,
-  `CREATE TABLE IF NOT EXISTS imports (
-    id TEXT PRIMARY KEY, source TEXT NOT NULL, digest TEXT NOT NULL, row_count INTEGER NOT NULL
-  )`,
-  `CREATE TABLE IF NOT EXISTS leads (
-    id INTEGER PRIMARY KEY, import_id TEXT, name TEXT NOT NULL, website TEXT NOT NULL,
-    contact TEXT NOT NULL, level TEXT NOT NULL DEFAULT '', working INTEGER NOT NULL DEFAULT 0,
-    fields TEXT NOT NULL, search_text TEXT NOT NULL, updated_at TEXT NOT NULL
-  )`,
-  "CREATE INDEX IF NOT EXISTS leads_recent ON leads(updated_at DESC, id)",
-  "CREATE INDEX IF NOT EXISTS leads_by_set ON leads(working, updated_at DESC, id)",
-  `CREATE TABLE IF NOT EXISTS manual_lead_requests (
-    request_id TEXT PRIMARY KEY, lead_id INTEGER NOT NULL REFERENCES leads(id)
-  )`,
-  `CREATE TABLE IF NOT EXISTS activity (
-    id INTEGER PRIMARY KEY, lead_id INTEGER NOT NULL, date TEXT NOT NULL, body TEXT NOT NULL,
-    request_id TEXT NOT NULL UNIQUE, FOREIGN KEY (lead_id) REFERENCES leads(id)
-  )`,
-  "CREATE INDEX IF NOT EXISTS activity_by_lead ON activity(lead_id, date DESC, id DESC)",
-  "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
-];
+export const demo = isDemo();
 
 let clientPromise: Promise<Client> | undefined;
 
@@ -49,13 +18,8 @@ export function db() {
 }
 
 async function connect() {
-  const url = demo ? "" : process.env.TURSO_DATABASE_URL;
-  const file = demo ? ".data/demo.sqlite" : process.env.CRM_DATABASE_FILE || ".data/fieldwork.sqlite";
-  if (!url) mkdirSync(dirname(file), { recursive: true });
-  if (url && !process.env.TURSO_AUTH_TOKEN) throw new Error("Set TURSO_AUTH_TOKEN for the hosted database.");
-  const client = createClient({ url: url || `file:${file}`, authToken: url ? process.env.TURSO_AUTH_TOKEN : undefined });
+  const client = openDatabase();
   try {
-    await client.batch(schema, "write");
     if (demo) await seedDemo(client);
     return client;
   } catch (error) {
@@ -72,12 +36,13 @@ function resultLead(row: Row): Lead {
   return {
     id: Number(row.id), name: String(row.name) || `Lead #${row.id}`,
     website: String(row.website), contact: String(row.contact), level: String(row.level),
+    status: row.status as LeadStatus,
     working: Boolean(row.working), updatedAt: String(row.updated_at),
   };
 }
 
-export async function listLeads({ scope = "all", search = "", level = "", page = 1, size = 10 }: {
-  scope?: Scope; search?: string; level?: string; page?: number; size?: number;
+export async function listLeads({ scope = "all", search = "", level = "", status, page = 1, size = 10 }: {
+  scope?: Scope; search?: string; level?: string; status?: LeadStatus; page?: number; size?: number;
 } = {}): Promise<LeadList> {
   const client = await db();
   const where = ["1 = 1"];
@@ -94,6 +59,10 @@ export async function listLeads({ scope = "all", search = "", level = "", page =
     where.push("level = ?");
     args.push(level);
   }
+  if (status) {
+    where.push("status = ?");
+    args.push(status);
+  }
   const filter = where.join(" AND ");
   const [count, totals, distinct] = await client.batch([
     { sql: `SELECT count(*) AS total FROM leads WHERE ${filter}`, args },
@@ -103,7 +72,7 @@ export async function listLeads({ scope = "all", search = "", level = "", page =
   const total = Number(count.rows[0].total);
   const safePage = Math.min(page, Math.max(1, Math.ceil(total / size)));
   const rows = await client.execute({
-    sql: `SELECT id, name, website, contact, level, working, updated_at FROM leads WHERE ${filter}
+    sql: `SELECT id, name, website, contact, level, status, working, updated_at FROM leads WHERE ${filter}
       ORDER BY updated_at DESC, id ASC LIMIT ? OFFSET ?`,
     args: [...args, size, (safePage - 1) * size],
   });
@@ -141,15 +110,15 @@ export async function importLeads(csv: string, source: string, id: string, { hea
       let bytes = 0;
       do {
         const fields = csvFields(headers, rows[start++]);
-        const { name, website, contact, level } = identify(fields);
-        const row = JSON.stringify([name, website, contact, level, JSON.stringify(fields), searchable(name, fields)]);
+        const { name, website, contact, level, status } = identify(fields);
+        const row = JSON.stringify([name, website, contact, level, JSON.stringify(fields), searchable(name, fields), status]);
         bytes += Buffer.byteLength(row);
         block.push(row);
       } while (start < rows.length && block.length < 250 && bytes < 350_000);
       await transaction.execute({
-        sql: `INSERT INTO leads (import_id, name, website, contact, level, fields, search_text, updated_at)
+        sql: `INSERT INTO leads (import_id, name, website, contact, level, fields, search_text, status, updated_at)
           SELECT ?, json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'),
-            json_extract(value, '$[3]'), json_extract(value, '$[4]'), json_extract(value, '$[5]'), ?
+            json_extract(value, '$[3]'), json_extract(value, '$[4]'), json_extract(value, '$[5]'), json_extract(value, '$[6]'), ?
           FROM json_each(?)`,
         args: [id, time, "[" + block.join(",") + "]"],
       });
@@ -170,6 +139,14 @@ export async function setWorking(ids: number[], working: boolean) {
   return changed.rowsAffected;
 }
 
+export async function setLeadStatus(id: number, status: LeadStatus) {
+  const client = await db();
+  await client.execute({
+    sql: "UPDATE leads SET status = ?, updated_at = ? WHERE id = ? AND status <> ?",
+    args: [status, new Date().toISOString(), id, status],
+  });
+}
+
 export async function saveLead(id: number, name: string, level: string, fields: Field[]) {
   const client = await db();
   const result = await client.execute({
@@ -185,7 +162,7 @@ function leadValues(name: string, level: string, fields: Field[]) {
   return [displayName, display.website, display.contact, level, JSON.stringify(fields), searchable(displayName, fields), new Date().toISOString()];
 }
 
-export async function createLead(name: string, level: string, fields: Field[], working: boolean, requestId: string) {
+export async function createLead(name: string, level: string, fields: Field[], working: boolean, requestId: string, status: LeadStatus) {
   const client = await db();
   const transaction = await client.transaction("write");
   let id: number;
@@ -195,8 +172,8 @@ export async function createLead(name: string, level: string, fields: Field[], w
       id = Number(previous.rows[0].lead_id);
     } else {
       const inserted = await transaction.execute({
-        sql: "INSERT INTO leads (name, website, contact, level, fields, search_text, updated_at, working) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
-        args: [...leadValues(name, level, fields), Number(working)],
+        sql: "INSERT INTO leads (name, website, contact, level, fields, search_text, updated_at, working, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+        args: [...leadValues(name, level, fields), Number(working), status],
       });
       id = Number(inserted.rows[0].id);
       await transaction.execute({ sql: "INSERT INTO manual_lead_requests VALUES (?, ?)", args: [requestId, id] });
@@ -237,8 +214,8 @@ async function seedDemo(client: Client) {
     ...demoRows.map(({ fields, level, working, updatedAt }, index): InStatement => {
       const { name, website, contact } = identify(fields);
       return {
-        sql: "INSERT OR IGNORE INTO leads VALUES (?, 'sample', ?, ?, ?, ?, ?, ?, ?, ?)",
-        args: [index + 1, name, website, contact, level, Number(working), JSON.stringify(fields), searchable(name, fields), updatedAt],
+        sql: "INSERT OR IGNORE INTO leads (id, import_id, name, website, contact, level, working, fields, search_text, updated_at, status) VALUES (?, 'sample', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        args: [index + 1, name, website, contact, level, Number(working), JSON.stringify(fields), searchable(name, fields), updatedAt, readLeadStatus(level) ?? "not_set"],
       };
     }),
     ...demoActivity.map(({ date, body }, index): InStatement => ({

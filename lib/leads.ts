@@ -1,12 +1,39 @@
 export type Field = [name: string, value: string];
 export type Scope = "all" | "raw" | "working";
 
+export const LEAD_STATUSES = {
+  not_set: "Not set",
+  new: "New",
+  message_sent: "Message sent",
+  in_talks: "In talks",
+  converted: "Converted",
+  lost: "Lost",
+} as const;
+
+export type LeadStatus = keyof typeof LEAD_STATUSES;
+
+export function isLeadStatus(value: unknown): value is LeadStatus {
+  return typeof value === "string" && Object.hasOwn(LEAD_STATUSES, value);
+}
+
+export function readLeadStatus(value: string): LeadStatus | undefined {
+  const key = value.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (isLeadStatus(key)) return key;
+  const aliases: Partial<Record<string, LeadStatus>> = {
+    contacted: "message_sent", sent_messages: "message_sent", messages_sent: "message_sent",
+    in_talk: "in_talks", in_conversation: "in_talks", replied: "in_talks",
+    won: "converted", closed_won: "converted", closed_lost: "lost",
+  };
+  return Object.hasOwn(aliases, key) ? aliases[key] : undefined;
+}
+
 export interface Lead {
   id: number;
   name: string;
   website: string;
   contact: string;
   level: string;
+  status: LeadStatus;
   working: boolean;
   updatedAt: string;
 }
@@ -63,7 +90,9 @@ export function identify(fields: Field[]) {
   const contact = fieldValue(fields, ["contact", "contactname", "fullname", "founder", "owner", "email", "contactemail", "emailaddress"]);
   const name = fieldValue(fields, ["storename", "shopname", "companyname", "company", "organization", "organisation", "brandname", "brand", "store", "shop", "leadname", "name", "title"])
     || website || contact || fields.find(([, value]) => value.trim())?.[1].trim() || "";
-  return { name, website, contact, level: fieldValue(fields, ["level", "leadlevel", "stage", "outreachstage", "status"]) };
+  const status = readLeadStatus(fieldValue(fields, ["leadstatus", "outreachstatus", "status"]));
+  const level = fieldValue(fields, ["level", "leadlevel", "stage", "outreachstage"]) || (status ? "" : fieldValue(fields, ["status"]));
+  return { name, website, contact, level, status: status ?? "not_set" };
 }
 
 export function initials(name: string) {

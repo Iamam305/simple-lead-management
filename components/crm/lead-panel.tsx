@@ -5,11 +5,12 @@ import { ArrowUpRightIcon, ClockIcon, CopyIcon, EditPencilIcon, LightBulbIcon, P
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { displayDate, fillSuggestion, localDate, matchesSuggestion, websiteLink, type LeadDetail, type Suggestion } from "@/lib/leads";
+import { displayDate, fillSuggestion, isLeadStatus, LEAD_STATUSES, localDate, matchesSuggestion, websiteLink, type LeadDetail, type LeadStatus, type Suggestion } from "@/lib/leads";
 import { LeadForm } from "./lead-form";
-import { AvatarMark, LevelBadge, message, mutate } from "./shared";
+import { AvatarMark, LevelBadge, message, mutate, StatusBadge, StatusOptions } from "./shared";
 
 export function LeadPanel({ lead, suggestions, demo, busy, close, move, copyStatus, update }: {
   lead: LeadDetail; suggestions: Suggestion[]; demo: boolean; busy: boolean;
@@ -20,6 +21,7 @@ export function LeadPanel({ lead, suggestions, demo, busy, close, move, copyStat
   const [draft, setDraft] = useState("");
   const [date, setDate] = useState(localDate);
   const [pending, setPending] = useState(false);
+  const [pendingStatus, setPendingStatus] = useState<LeadStatus | null>(null);
   const [error, setError] = useState("");
   const key = useRef("");
   const note = useRef<HTMLTextAreaElement>(null);
@@ -29,6 +31,19 @@ export function LeadPanel({ lead, suggestions, demo, busy, close, move, copyStat
   function setNote(value: string) {
     setDraft(value);
     key.current = "";
+  }
+
+  async function saveStatus(status: LeadStatus) {
+    setPendingStatus(status);
+    setError("");
+    try {
+      update(await mutate<LeadDetail>({ action: "status", id: lead.id, status }));
+      copyStatus(`Status changed to ${LEAD_STATUSES[status]}.`);
+    } catch (error) {
+      setError(message(error));
+    } finally {
+      setPendingStatus(null);
+    }
   }
 
   async function saveActivity(event: FormEvent<HTMLFormElement>) {
@@ -72,7 +87,17 @@ export function LeadPanel({ lead, suggestions, demo, busy, close, move, copyStat
     <div className="record-state">
       <LevelBadge level={lead.level} />
       <span className="set-label" data-working={lead.working}><i />{lead.working ? "Working set" : "Raw lead"}</span>
-      {!demo && <Button size="sm" variant="ghost" onClick={() => void move()} disabled={busy}>{lead.working ? "Move to raw leads" : "Move to working set"}</Button>}
+      {!demo && <Button size="sm" variant="ghost" onClick={() => void move()} disabled={busy || pendingStatus !== null}>{lead.working ? "Move to raw leads" : "Move to working set"}</Button>}
+    </div>
+    <div className="record-status form-label">
+      {demo ? <><span>Status</span><StatusBadge status={lead.status} /></> : <>
+        <label htmlFor="record-status">Status</label>
+        <NativeSelect id="record-status" value={pendingStatus ?? lead.status} aria-busy={pendingStatus !== null}
+          disabled={pendingStatus !== null || pending || busy || editing}
+          onChange={event => { if (isLeadStatus(event.target.value)) void saveStatus(event.target.value); }}>
+          <StatusOptions />
+        </NativeSelect>
+      </>}
     </div>
     <Tabs value={tab} onValueChange={value => { setTab(value === "fields" ? "fields" : "activity"); setEditing(false); }}>
       <TabsList className="record-tabs" aria-label="Lead sections">
@@ -83,7 +108,7 @@ export function LeadPanel({ lead, suggestions, demo, busy, close, move, copyStat
       {editing ? <LeadForm lead={lead} close={() => setEditing(false)} saved={next => { update(next); setEditing(false); copyStatus("Lead fields saved."); }} />
       : <section className="record-section field-section" aria-label="Lead fields">
         <div className="record-section-title"><h3>Lead fields</h3>
-          {!demo && <Button variant="outline" size="sm" onClick={() => setEditing(true)}><EditPencilIcon aria-hidden="true" /> Edit fields</Button>}
+          {!demo && <Button variant="outline" size="sm" disabled={pendingStatus !== null} onClick={() => setEditing(true)}><EditPencilIcon aria-hidden="true" /> Edit fields</Button>}
         </div>
         <dl>
           <div><dt>Level</dt><dd>{lead.level || "—"}</dd></div>
@@ -95,13 +120,13 @@ export function LeadPanel({ lead, suggestions, demo, busy, close, move, copyStat
       <TabsContent value="activity" className="record-tab-content">
       <section className="record-section activity-section" aria-label="Activity">
         <div className="record-section-title"><h3><ClockIcon aria-hidden="true" /> Activity</h3>
-          {!demo && <Button variant="ghost" size="sm" onClick={() => { setTab("fields"); setEditing(true); }}><EditPencilIcon aria-hidden="true" /> Edit lead</Button>}
+          {!demo && <Button variant="ghost" size="sm" disabled={pendingStatus !== null} onClick={() => { setTab("fields"); setEditing(true); }}><EditPencilIcon aria-hidden="true" /> Edit lead</Button>}
         </div>
         {!demo && <form className="activity-form" onSubmit={saveActivity}>
           <label className="form-label">Activity note<Textarea ref={note} value={draft} disabled={pending} maxLength={50000} onChange={event => setNote(event.target.value)} rows={2} placeholder="What did you do or learn?" /></label>
           <div className="activity-controls">
             <label className="form-label">Date<Input type="date" value={date} disabled={pending} onChange={event => { setDate(event.target.value); key.current = ""; }} required /></label>
-            <Button type="submit" size="sm" disabled={pending || !draft.trim()}><PlusIcon aria-hidden="true" /> {pending ? "Saving…" : "Add activity"}</Button>
+            <Button type="submit" size="sm" disabled={pending || pendingStatus !== null || !draft.trim()}><PlusIcon aria-hidden="true" /> {pending ? "Saving…" : "Add activity"}</Button>
           </div>
         </form>}
         {lead.activity.length ? <ol className="timeline">

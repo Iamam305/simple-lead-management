@@ -1,9 +1,10 @@
 import type { NextConfig } from "next";
 
-const config: NextConfig = {
+const nextConfig: NextConfig = {
   devIndicators: false,
   poweredByHeader: false,
   serverExternalPackages: ["@libsql/client"],
+  env: { FIELDWORK_BUILD_TIME: process.env.FIELDWORK_BUILD_TIME ?? "" },
 };
 
-export default config;
+export default nextConfig;
