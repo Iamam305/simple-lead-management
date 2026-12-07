@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { signOut } from "@/app/sign-in/actions";
-import { ArrowUpRightIcon, DatabaseIcon, FilterIcon, LightBulbIcon, ListSelectIcon, NavArrowLeftIcon, NavArrowRightIcon, PlusIcon, ShopIcon, UploadIcon, ViewGridIcon } from "@/components/icons";
+import { ArrowUpRightIcon, CheckIcon, DatabaseIcon, FilterIcon, LightBulbIcon, ListSelectIcon, NavArrowLeftIcon, NavArrowRightIcon, PlusIcon, ShopIcon, UploadIcon, ViewGridIcon, XmarkIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -12,10 +12,11 @@ import { SearchInput } from "@/components/ui/search-input";
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupLabel, SidebarHeader, SidebarItem } from "@/components/ui/sidebar";
 import { StatCard } from "@/components/ui/stat-card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { displayDate, isLeadStatus, PAGE_SIZES, websiteLink, type LeadDetail, type LeadList, type LeadStatus, type Scope, type Suggestion } from "@/lib/leads";
+import { displayDate, isLeadStatus, LEAD_SETS, PAGE_SIZES, websiteLink, type LeadDetail, type LeadList, type LeadSet, type LeadStatus, type Scope, type Suggestion } from "@/lib/leads";
 import { ImportDialog } from "./import-dialog";
 import { LeadForm } from "./lead-form";
 import { LeadPanel } from "./lead-panel";
+import { MoveLeads } from "./move-leads";
 import { PanelDivider } from "./panel-divider";
 import { SuggestionLibrary } from "./suggestion-library";
 import { AvatarMark, crmRequest, LevelBadge, message, mutate, numberText, StatusBadge, StatusOptions } from "./shared";
@@ -24,7 +25,12 @@ const views = [
   { key: "all", title: "Lead database", nav: "Lead database", caption: "All leads", icon: DatabaseIcon },
   { key: "raw", title: "Raw leads", nav: "Raw leads", description: "Review prospects and choose who joins your working set.", caption: "Raw leads", icon: ViewGridIcon },
   { key: "working", title: "Working set", nav: "Working set", description: "Focus on the leads you’re actively working through.", caption: "Working set", icon: ListSelectIcon },
+  { key: "completed", title: "Completed", nav: "Completed", description: "Review successful leads you’ve finished working on.", caption: "Completed", icon: CheckIcon },
+  { key: "unqualified", title: "Unqualified", nav: "Unqualified", description: "Review leads you decided to stop pursuing.", caption: "Unqualified", icon: XmarkIcon },
 ] as const;
+
+const setNames: Record<LeadSet, string> = { raw: "raw leads", working: "the working set", completed: "Completed", unqualified: "Unqualified" };
+const rowSets: Record<LeadSet, string> = { ...LEAD_SETS, raw: "Raw", working: "Working" };
 
 export default function Workspace({ initialList, initialLead, initialSuggestions, demo, buildTime }: {
   initialList: LeadList; initialLead: LeadDetail | null; initialSuggestions: Suggestion[]; demo: boolean; buildTime?: string;
@@ -157,15 +163,15 @@ export default function Workspace({ initialList, initialLead, initialSuggestions
     setRevision(value => value + 1);
   }
 
-  async function move(ids: number[], working: boolean) {
+  async function move(ids: number[], leadSet: LeadSet) {
     setMoving(true);
     setError("");
     try {
-      const { count } = await mutate<{ count: number }>({ action: "move", ids, working });
-      setLead(previous => previous && ids.includes(previous.id) ? { ...previous, working } : previous);
+      const { count } = await mutate<{ count: number }>({ action: "move", ids, leadSet });
+      setLead(previous => previous && ids.includes(previous.id) ? { ...previous, leadSet, working: leadSet === "working" } : previous);
       clearSelection();
       refresh();
-      setNotice(count ? `${numberText(count)} ${count === 1 ? "lead" : "leads"} moved to ${working ? "the working set" : "raw leads"}.` : "The selected leads are already in that view.");
+      setNotice(count ? `${numberText(count)} ${count === 1 ? "lead" : "leads"} moved to ${setNames[leadSet]}.` : "The selected leads are already in that set.");
     } catch (error) {
       setError(message(error));
     } finally {
@@ -183,19 +189,19 @@ export default function Workspace({ initialList, initialLead, initialSuggestions
 
   function added(next: LeadDetail) {
     setDialog(null);
-    if (scope !== "all") changeScope(next.working ? "working" : "raw");
+    if (scope !== "all") changeScope(next.leadSet);
     detailRequest.current?.abort();
     setDetailLoading(false);
     setLead(next);
     setMobileOpen(true);
     clearFilters();
     setError("");
-    setNotice(next.working ? "Lead added to the working set." : "Lead added to raw leads.");
+    setNotice(`Lead added to ${setNames[next.leadSet]}.`);
     refresh();
   }
 
   const panel = lead && <LeadPanel key={lead.id} lead={lead} suggestions={suggestions} demo={demo} busy={moving} close={closeLead}
-    move={() => move([lead.id], !lead.working)} copyStatus={setNotice}
+    move={destination => move([lead.id], destination)} copyStatus={setNotice}
     update={next => {
       setLead(current => current?.id === next.id ? next : current);
       if (status && next.status !== status) toggle([next.id], false);
@@ -283,8 +289,8 @@ export default function Workspace({ initialList, initialLead, initialSuggestions
             </div>
             {selected.size > 0 && <div className="bulk-bar" aria-label="Bulk actions">
               <strong>{numberText(selected.size)} selected</strong>
-              {scope !== "working" && <Button size="sm" disabled={moving || demo} onClick={() => void move([...selected], true)}>Move to working set</Button>}
-              {scope !== "raw" && <Button size="sm" variant="outline" disabled={moving || demo} onClick={() => void move([...selected], false)}>Move to raw leads</Button>}
+              <MoveLeads key={scope} from={scope === "all" ? undefined : scope} busy={moving} disabled={demo}
+                move={destination => move([...selected], destination)} />
               <Button size="sm" variant="ghost" onClick={clearSelection}>Clear</Button>
             </div>}
             {list.items.length ? <Table className="lead-table" aria-label={view.caption} aria-busy={loading}
@@ -310,16 +316,16 @@ export default function Workspace({ initialList, initialLead, initialSuggestions
                     </TableCell>
                     <TableCell className="level-col"><LevelBadge level={row.level} /></TableCell>
                     <TableCell className="status-col"><StatusBadge status={row.status} /></TableCell>
-                    <TableCell className="set-col"><span className="set-label" data-working={row.working}><i />{row.working ? "Working" : "Raw"}</span></TableCell>
+                    <TableCell className="set-col"><span className="set-label" data-lead-set={row.leadSet}><i aria-hidden="true" />{rowSets[row.leadSet]}</span></TableCell>
                     <TableCell className="date-col"><time dateTime={row.updatedAt}>{displayDate(row.updatedAt)}</time></TableCell>
                   </TableRow>;
                 })}
               </TableBody>
             </Table> : <div className="empty-records" aria-busy={loading}>
               <span className="empty-icon"><view.icon aria-hidden="true" /></span>
-              <h3>{loading ? "Loading leads…" : hasFilters ? "No matching leads" : list.counts.all ? `No ${scope === "raw" ? "raw leads" : "leads in the working set"}` : "No leads yet"}</h3>
-              <p>{hasFilters ? "Change the filters or search terms to see more leads." : scope === "working" ? "Add a lead here or move one from the database." : "Add a lead manually or import a CSV."}</p>
-              {list.counts.all > 0 && scope === "working" && !hasFilters && <Button variant="outline" onClick={() => changeScope("all")}>Go to lead database</Button>}
+              <h3>{loading ? "Loading leads…" : hasFilters ? "No matching leads" : "No leads yet"}</h3>
+              <p>{hasFilters ? "Change the filters or search terms to see more leads." : scope === "all" || scope === "raw" ? "Add a lead manually or import a CSV." : "Add a lead here or move one from the lead database."}</p>
+              {list.counts.all > 0 && scope !== "all" && scope !== "raw" && !hasFilters && <Button variant="outline" onClick={() => changeScope("all")}>Go to lead database</Button>}
             </div>}
             <div className="table-footer">
               <span>{list.total ? `${numberText((currentPage - 1) * size + 1)}–${numberText((currentPage - 1) * size + list.items.length)} of ${numberText(list.total)}` : "0 records"}</span>
@@ -346,7 +352,7 @@ export default function Workspace({ initialList, initialLead, initialSuggestions
         {detailLoading ? <p role="status" className="detail-loading">Loading lead…</p> : panel}
       </DialogContent>
     </Dialog>}
-    {dialog === "add" && <LeadForm inWorkingSet={scope === "working"} close={() => setDialog(null)} saved={added} />}
+    {dialog === "add" && <LeadForm initialSet={scope === "all" ? "raw" : scope} close={() => setDialog(null)} saved={added} />}
     {dialog === "import" && <ImportDialog demo={demo} close={() => setDialog(null)} imported={imported} />}
     {dialog === "library" && <SuggestionLibrary demo={demo} suggestions={suggestions} close={() => setDialog(null)} saved={next => {
       setSuggestions(next); setDialog(null); setNotice("Suggestion library saved.");

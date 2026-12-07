@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { isDemo, openDatabase } from "@/lib/db-client.mjs";
 import { csvFields, parseCsv } from "@/lib/csv";
 import { demoActivity, demoRows } from "@/lib/demo";
-import { DEFAULT_SUGGESTIONS, identify, readLeadStatus, type Activity, type Field, type Lead, type LeadDetail, type LeadList, type LeadStatus, type Scope, type Suggestion } from "@/lib/leads";
+import { DEFAULT_SUGGESTIONS, identify, readLeadStatus, type Activity, type Field, type Lead, type LeadDetail, type LeadList, type LeadSet, type LeadStatus, type Scope, type Suggestion } from "@/lib/leads";
 
 export const demo = isDemo();
 
@@ -37,7 +37,8 @@ function resultLead(row: Row): Lead {
     id: Number(row.id), name: String(row.name) || `Lead #${row.id}`,
     website: String(row.website), contact: String(row.contact), level: String(row.level),
     status: row.status as LeadStatus,
-    working: Boolean(row.working), updatedAt: String(row.updated_at),
+    leadSet: row.lead_set as LeadSet,
+    working: row.lead_set === "working", updatedAt: String(row.updated_at),
   };
 }
 
@@ -48,8 +49,8 @@ export async function listLeads({ scope = "all", search = "", level = "", status
   const where = ["1 = 1"];
   const args: (string | number)[] = [];
   if (scope !== "all") {
-    where.push("working = ?");
-    args.push(Number(scope === "working"));
+    where.push("lead_set = ?");
+    args.push(scope);
   }
   if (search.trim()) {
     where.push("instr(search_text || char(10) || lower(level), ?) > 0");
@@ -66,19 +67,23 @@ export async function listLeads({ scope = "all", search = "", level = "", status
   const filter = where.join(" AND ");
   const [count, totals, distinct] = await client.batch([
     { sql: `SELECT count(*) AS total FROM leads WHERE ${filter}`, args },
-    "SELECT count(*) AS total, coalesce(sum(working), 0) AS working FROM leads",
+    "SELECT lead_set, count(*) AS total FROM leads GROUP BY lead_set",
     "SELECT DISTINCT level FROM leads WHERE level <> '' ORDER BY level COLLATE NOCASE",
   ], "read");
   const total = Number(count.rows[0].total);
   const safePage = Math.min(page, Math.max(1, Math.ceil(total / size)));
   const rows = await client.execute({
-    sql: `SELECT id, name, website, contact, level, status, working, updated_at FROM leads WHERE ${filter}
+    sql: `SELECT id, name, website, contact, level, status, lead_set, updated_at FROM leads WHERE ${filter}
       ORDER BY updated_at DESC, id ASC LIMIT ? OFFSET ?`,
     args: [...args, size, (safePage - 1) * size],
   });
-  const all = Number(totals.rows[0].total);
-  const working = Number(totals.rows[0].working);
-  return { items: rows.rows.map(resultLead), total, page: safePage, levels: distinct.rows.map(row => String(row.level)), counts: { all, raw: all - working, working } };
+  const counts: Record<Scope, number> = { all: 0, raw: 0, working: 0, completed: 0, unqualified: 0 };
+  for (const row of totals.rows) {
+    const amount = Number(row.total);
+    counts[row.lead_set as LeadSet] = amount;
+    counts.all += amount;
+  }
+  return { items: rows.rows.map(resultLead), total, page: safePage, levels: distinct.rows.map(row => String(row.level)), counts };
 }
 
 export async function getLead(id: number): Promise<LeadDetail | null> {
@@ -130,11 +135,11 @@ export async function importLeads(csv: string, source: string, id: string, { hea
   }
 }
 
-export async function setWorking(ids: number[], working: boolean) {
+export async function setLeadSet(ids: number[], leadSet: LeadSet) {
   const client = await db();
   const changed = await client.execute({
-    sql: "UPDATE leads SET working = ? WHERE id IN (SELECT value FROM json_each(?)) AND working <> ?",
-    args: [Number(working), JSON.stringify(ids), Number(working)],
+    sql: "UPDATE leads SET lead_set = ?, working = ? WHERE id IN (SELECT value FROM json_each(?)) AND lead_set <> ?",
+    args: [leadSet, Number(leadSet === "working"), JSON.stringify(ids), leadSet],
   });
   return changed.rowsAffected;
 }
@@ -162,7 +167,7 @@ function leadValues(name: string, level: string, fields: Field[]) {
   return [displayName, display.website, display.contact, level, JSON.stringify(fields), searchable(displayName, fields), new Date().toISOString()];
 }
 
-export async function createLead(name: string, level: string, fields: Field[], working: boolean, requestId: string, status: LeadStatus) {
+export async function createLead(name: string, level: string, fields: Field[], leadSet: LeadSet, requestId: string, status: LeadStatus) {
   const client = await db();
   const transaction = await client.transaction("write");
   let id: number;
@@ -172,8 +177,8 @@ export async function createLead(name: string, level: string, fields: Field[], w
       id = Number(previous.rows[0].lead_id);
     } else {
       const inserted = await transaction.execute({
-        sql: "INSERT INTO leads (name, website, contact, level, fields, search_text, updated_at, working, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
-        args: [...leadValues(name, level, fields), Number(working), status],
+        sql: "INSERT INTO leads (name, website, contact, level, fields, search_text, updated_at, working, status, lead_set) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+        args: [...leadValues(name, level, fields), Number(leadSet === "working"), status, leadSet],
       });
       id = Number(inserted.rows[0].id);
       await transaction.execute({ sql: "INSERT INTO manual_lead_requests VALUES (?, ?)", args: [requestId, id] });
@@ -214,8 +219,8 @@ async function seedDemo(client: Client) {
     ...demoRows.map(({ fields, level, working, updatedAt }, index): InStatement => {
       const { name, website, contact } = identify(fields);
       return {
-        sql: "INSERT OR IGNORE INTO leads (id, import_id, name, website, contact, level, working, fields, search_text, updated_at, status) VALUES (?, 'sample', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        args: [index + 1, name, website, contact, level, Number(working), JSON.stringify(fields), searchable(name, fields), updatedAt, readLeadStatus(level) ?? "not_set"],
+        sql: "INSERT OR IGNORE INTO leads (id, import_id, name, website, contact, level, working, fields, search_text, updated_at, status, lead_set) VALUES (?, 'sample', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        args: [index + 1, name, website, contact, level, Number(working), JSON.stringify(fields), searchable(name, fields), updatedAt, readLeadStatus(level) ?? "not_set", working ? "working" : "raw"],
       };
     }),
     ...demoActivity.map(({ date, body }, index): InStatement => ({

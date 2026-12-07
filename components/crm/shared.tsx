@@ -2,7 +2,7 @@
 
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { initials, LEAD_STATUSES, type LeadStatus } from "@/lib/leads";
+import { initials, LEAD_SETS, LEAD_STATUSES, type LeadSet, type LeadStatus } from "@/lib/leads";
 
 export async function crmRequest<T>(path = "", init?: RequestInit): Promise<T> {
   const response = await fetch("/api/crm" + path, { cache: "no-store", ...init });
@@ -47,6 +47,11 @@ export function StatusBadge({ status }: { status: LeadStatus }) {
 
 export function StatusOptions() {
   return Object.entries(LEAD_STATUSES).map(([value, label]) => <option key={value} value={value}>{label}</option>);
+}
+
+export function LeadSetOptions({ exclude }: { exclude?: LeadSet }) {
+  return Object.entries(LEAD_SETS).filter(([value]) => value !== exclude)
+    .map(([value, label]) => <option key={value} value={value}>{label}</option>);
 }
 
 export const numberText = (value: number) => value.toLocaleString("en");

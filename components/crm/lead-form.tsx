@@ -3,24 +3,23 @@
 import { useRef, useState, type FormEvent } from "react";
 import { PlusIcon, XmarkIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import { isLeadStatus, type Field, type LeadDetail, type LeadStatus } from "@/lib/leads";
-import { message, mutate, StatusOptions } from "./shared";
+import { isLeadSet, isLeadStatus, type Field, type LeadDetail, type LeadSet, type LeadStatus } from "@/lib/leads";
+import { LeadSetOptions, message, mutate, StatusOptions } from "./shared";
 
-export function LeadForm({ lead, inWorkingSet = false, close, saved }: {
+export function LeadForm({ lead, initialSet = "raw", close, saved }: {
   lead?: LeadDetail;
-  inWorkingSet?: boolean;
+  initialSet?: LeadSet;
   close: () => void;
   saved: (lead: LeadDetail) => void;
 }) {
   const [name, setName] = useState(lead?.name ?? "");
   const [level, setLevel] = useState(lead?.level ?? "");
   const [status, setStatus] = useState<LeadStatus>("new");
-  const [working, setWorking] = useState(inWorkingSet);
+  const [leadSet, setLeadSet] = useState(initialSet);
   const [fields, setFields] = useState(() => (lead?.fields ?? []).map((field, id) => ({ field, id })));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -47,7 +46,7 @@ export function LeadForm({ lead, inWorkingSet = false, close, saved }: {
       const values = { name, level, fields: fields.map(item => item.field) };
       const payload = lead
         ? { action: "lead", id: lead.id, ...values }
-        : { action: "create-lead", key: requestId.current ||= crypto.randomUUID(), working, status, ...values };
+        : { action: "create-lead", key: requestId.current ||= crypto.randomUUID(), leadSet, status, ...values };
       saved(await mutate<LeadDetail>(payload));
     } catch (error) {
       setError(message(error));
@@ -94,9 +93,11 @@ export function LeadForm({ lead, inWorkingSet = false, close, saved }: {
       nextFieldFocus.current = id;
       setFields(current => [...current, { id, field: ["", ""] }]);
     }}><PlusIcon aria-hidden="true" /> Add field</Button>
-    {!lead && <div className="lead-form-destination">
-      <Checkbox id="new-lead-working" checked={working} disabled={saving} onCheckedChange={setWorking} />
-      <label htmlFor="new-lead-working">Add to working set</label>
+    {!lead && <div className="form-label">
+      <label htmlFor="new-lead-set">Lead set</label>
+      <NativeSelect id="new-lead-set" value={leadSet} disabled={saving} onChange={event => {
+        if (isLeadSet(event.target.value)) setLeadSet(event.target.value);
+      }}><LeadSetOptions /></NativeSelect>
     </div>}
     {error && <p className="inline-error" role="alert">{error}</p>}
     <div className="form-actions">

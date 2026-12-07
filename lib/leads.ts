@@ -1,5 +1,17 @@
 export type Field = [name: string, value: string];
-export type Scope = "all" | "raw" | "working";
+export const LEAD_SETS = {
+  raw: "Raw leads",
+  working: "Working set",
+  completed: "Completed",
+  unqualified: "Unqualified",
+} as const;
+
+export type LeadSet = keyof typeof LEAD_SETS;
+export type Scope = "all" | LeadSet;
+
+export function isLeadSet(value: unknown): value is LeadSet {
+  return typeof value === "string" && Object.hasOwn(LEAD_SETS, value);
+}
 
 export const LEAD_STATUSES = {
   not_set: "Not set",
@@ -34,6 +46,7 @@ export interface Lead {
   contact: string;
   level: string;
   status: LeadStatus;
+  leadSet: LeadSet;
   working: boolean;
   updatedAt: string;
 }

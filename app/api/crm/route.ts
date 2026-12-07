@@ -1,7 +1,7 @@
 import { isAuthenticated } from "@/lib/auth";
-import { addActivity, createLead, demo, getLead, importLeads, listLeads, saveLead, saveSuggestions, setLeadStatus, setWorking } from "@/lib/db";
+import { addActivity, createLead, demo, getLead, importLeads, listLeads, saveLead, saveSuggestions, setLeadSet, setLeadStatus } from "@/lib/db";
 import { parseCsv } from "@/lib/csv";
-import { isLeadStatus, MAX_IMPORT_BYTES, PAGE_SIZES, type Scope } from "@/lib/leads";
+import { isLeadSet, isLeadStatus, MAX_IMPORT_BYTES, PAGE_SIZES } from "@/lib/leads";
 
 export const runtime = "nodejs";
 class InputError extends Error {}
@@ -67,7 +67,7 @@ export async function GET(request: Request) {
       return lead ? json(lead) : json({ error: "This lead could not be found." }, 404);
     }
     const view = params.get("scope");
-    const scope: Scope = view === "raw" || view === "working" ? view : "all";
+    const scope = isLeadSet(view) ? view : "all";
     const size = positiveInteger(params.get("size"));
     const statusParam = params.get("status");
     const status = isLeadStatus(statusParam) ? statusParam : undefined;
@@ -117,10 +117,12 @@ export async function POST(request: Request) {
         return lead ? json(lead) : json({ error: "This lead could not be found." }, 404);
       }
       case "move": {
-        if (!Array.isArray(body.ids) || !body.ids.length || body.ids.length > 50_000 || !body.ids.every(positiveInteger) || typeof body.working !== "boolean") {
+        if (!Array.isArray(body.ids) || !body.ids.length || body.ids.length > 50_000 || !body.ids.every(positiveInteger)) {
           throw new InputError("Select leads to move.");
         }
-        return json({ count: await setWorking(body.ids.map(Number), body.working) });
+        const leadSet = body.leadSet ?? (typeof body.working === "boolean" ? body.working ? "working" : "raw" : undefined);
+        if (!isLeadSet(leadSet)) throw new InputError("Choose a lead destination.");
+        return json({ count: await setLeadSet(body.ids.map(Number), leadSet) });
       }
       case "create-lead":
       case "lead": {
@@ -133,7 +135,9 @@ export async function POST(request: Request) {
           if (!name) throw new InputError("Enter a lead name.");
           const status = body.status ?? "new";
           if (!isLeadStatus(status)) throw new InputError("Choose a valid lead status.");
-          const lead = await createLead(name, level, body.fields, body.working === true, requestKey(body.key), status);
+          const leadSet = body.leadSet ?? (body.working === true ? "working" : "raw");
+          if (!isLeadSet(leadSet)) throw new InputError("Choose a lead destination.");
+          const lead = await createLead(name, level, body.fields, leadSet, requestKey(body.key), status);
           return lead ? json(lead, 201) : json({ error: "The new lead could not be loaded. Try again." }, 500);
         }
         const saved = id && await saveLead(id, name, level, body.fields);

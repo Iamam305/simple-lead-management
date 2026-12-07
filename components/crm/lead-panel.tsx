@@ -8,13 +8,14 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { displayDate, fillSuggestion, isLeadStatus, LEAD_STATUSES, localDate, matchesSuggestion, websiteLink, type LeadDetail, type LeadStatus, type Suggestion } from "@/lib/leads";
+import { displayDate, fillSuggestion, isLeadStatus, LEAD_SETS, LEAD_STATUSES, localDate, matchesSuggestion, websiteLink, type LeadDetail, type LeadSet, type LeadStatus, type Suggestion } from "@/lib/leads";
 import { LeadForm } from "./lead-form";
+import { MoveLeads } from "./move-leads";
 import { AvatarMark, LevelBadge, message, mutate, StatusBadge, StatusOptions } from "./shared";
 
 export function LeadPanel({ lead, suggestions, demo, busy, close, move, copyStatus, update }: {
   lead: LeadDetail; suggestions: Suggestion[]; demo: boolean; busy: boolean;
-  close: () => void; move: () => Promise<void>; copyStatus: (message: string) => void; update: (lead: LeadDetail) => void;
+  close: () => void; move: (destination: LeadSet) => Promise<void>; copyStatus: (message: string) => void; update: (lead: LeadDetail) => void;
 }) {
   const [tab, setTab] = useState<"activity" | "fields">("activity");
   const [editing, setEditing] = useState(false);
@@ -86,8 +87,8 @@ export function LeadPanel({ lead, suggestions, demo, busy, close, move, copyStat
     </div>
     <div className="record-state">
       <LevelBadge level={lead.level} />
-      <span className="set-label" data-working={lead.working}><i />{lead.working ? "Working set" : "Raw lead"}</span>
-      {!demo && <Button size="sm" variant="ghost" onClick={() => void move()} disabled={busy || pendingStatus !== null}>{lead.working ? "Move to raw leads" : "Move to working set"}</Button>}
+      <span className="set-label" data-lead-set={lead.leadSet}><i aria-hidden="true" />{LEAD_SETS[lead.leadSet]}</span>
+      {!demo && <MoveLeads key={lead.leadSet} from={lead.leadSet} busy={busy} disabled={pendingStatus !== null || pending || editing} move={move} />}
     </div>
     <div className="record-status form-label">
       {demo ? <><span>Status</span><StatusBadge status={lead.status} /></> : <>

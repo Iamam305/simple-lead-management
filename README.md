@@ -23,11 +23,11 @@ To migrate without building, run `npm run db:migrate`. The runner loads the same
 
 ## Work with leads
 
-Choose **Add lead** to create a single record. Enter a name, type any level, and use **Add field** for any other details. The lead goes to **Raw leads** unless you select **Add to working set**, which starts selected when you create a lead from that view.
+Choose **Add lead** to create a single record. Enter a name, type any level, and use **Add field** for any other details. The **Lead set** field defaults to your current set, or **Raw leads** from the lead database.
 
 1. Select **Import CSV** and paste data or choose a file. Review the first three rows before importing. The first row provides field names. Each remaining row creates one lead.
 2. Search any imported field and combine the status and level filters in any lead view. Pick rows individually, or set **Rows per page** to 50 and select the page. Selection carries across pages within the current search and view.
-3. Choose **Move to working set**. Open a record to add activity with a date, or open **Lead fields → Edit fields** to change its level or add or edit arbitrary fields. Moving a lead back to raw leads keeps its notes and fields.
+3. Use **Move to** on a selection or an open record, choose a lead set, and select **Move**. Use **Working set** for active outreach, **Completed** for successful leads, and **Unqualified** for leads you stop pursuing. You can move a lead back to **Raw leads** or another set at any time. Its status, notes, and fields stay with it.
 4. In **Suggestions**, edit or add reusable prompts. Optional keywords match the lead’s level or its latest dated note. Prompts without keywords apply to every lead. The placeholders `{store}`, `{contact}`, and `{website}` fill in from the lead. From a lead, you can copy the wording or use it as the starting point for a note.
 
 Imports support up to 50,000 records and 25 MiB per file. Field values remain strings, including leading zeros and line breaks. Blank headers receive column names, duplicate headers receive numbered suffixes, and extra cells get their own columns. Common headers such as Store, Website, Contact, and Level populate the summary. Intentional reimports create additional records.
