@@ -16,6 +16,7 @@ import { displayDate, isLeadStatus, PAGE_SIZES, websiteLink, type LeadDetail, ty
 import { ImportDialog } from "./import-dialog";
 import { LeadForm } from "./lead-form";
 import { LeadPanel } from "./lead-panel";
+import { PanelDivider } from "./panel-divider";
 import { SuggestionLibrary } from "./suggestion-library";
 import { AvatarMark, crmRequest, LevelBadge, message, mutate, numberText, StatusBadge, StatusOptions } from "./shared";
 
@@ -52,6 +53,7 @@ export default function Workspace({ initialList, initialLead, initialSuggestions
   const detailRequest = useRef<AbortController | null>(null);
   const listRequestStarted = useRef(false);
   const view = views.find(view => view.key === scope)!;
+  const split = !mobile && (Boolean(lead) || detailLoading);
   const hasFilters = Boolean(query.trim() || level || status);
   const visibleIds = list.items.map(row => row.id);
   const allVisible = visibleIds.length > 0 && visibleIds.every(id => selected.has(id));
@@ -252,9 +254,9 @@ export default function Workspace({ initialList, initialLead, initialSuggestions
           </div>)}
         </section>
         {error && <div className="inline-error workspace-error" role="alert">{error} <Button size="sm" variant="ghost" onClick={() => { setError(""); refresh(); }}>Dismiss</Button></div>}
-        <div className="work-area" data-detail={Boolean(lead) || detailLoading}>
-          <Card className="records" aria-label={view.caption}>
-            <div className="table-title"><h2>{view.caption}</h2><span>{numberText(list.total)} {list.total === 1 ? "record" : "records"}</span></div>
+        <div className="work-area" data-split={split}>
+          <Card className="records" id="lead-list" aria-label={view.caption}>
+            <div className="table-title"><h2 id="lead-list-title">{view.caption}</h2><span>{numberText(list.total)} {list.total === 1 ? "record" : "records"}</span></div>
             <div className="table-toolbar">
               <div className="search-field"><SearchInput type="search" aria-label="Search leads" placeholder="Search leads…" maxLength={500} value={query}
                 onChange={event => { setQuery(event.target.value); setPage(1); clearSelection(); }} /></div>
@@ -285,7 +287,8 @@ export default function Workspace({ initialList, initialLead, initialSuggestions
               {scope !== "raw" && <Button size="sm" variant="outline" disabled={moving || demo} onClick={() => void move([...selected], false)}>Move to raw leads</Button>}
               <Button size="sm" variant="ghost" onClick={clearSelection}>Clear</Button>
             </div>}
-            {list.items.length ? <Table className="lead-table" aria-label={view.caption} aria-busy={loading}>
+            {list.items.length ? <Table className="lead-table" aria-label={view.caption} aria-busy={loading}
+              scrollLabel={split ? "Scrollable leads table" : undefined}>
               <TableHeader><TableRow>
                 <TableHead scope="col" className="select-cell"><Checkbox aria-label="Select all leads on this page" disabled={loading} checked={allVisible} indeterminate={!allVisible && someVisible} onCheckedChange={checked => toggle(visibleIds, checked)} /></TableHead>
                 <TableHead scope="col">Store</TableHead><TableHead scope="col" className="website-col">Website</TableHead><TableHead scope="col" className="level-col">Level</TableHead>
@@ -329,7 +332,10 @@ export default function Workspace({ initialList, initialLead, initialSuggestions
               </div>
             </div>
           </Card>
-          {!mobile && (lead || detailLoading) && <section className="detail-desktop" aria-label="Lead record" aria-busy={detailLoading}>{detailLoading ? <Card className="detail-loading" role="status">Loading lead…</Card> : panel}</section>}
+          {split && <>
+            <PanelDivider />
+            <section className="detail-desktop" aria-label="Lead record" aria-busy={detailLoading}>{detailLoading ? <Card className="detail-loading" role="status">Loading lead…</Card> : panel}</section>
+          </>}
         </div>
         {buildLabel && <footer className="build-info">Built <time dateTime={buildTime} title={buildTime}>{buildLabel}</time></footer>}
       </main>
